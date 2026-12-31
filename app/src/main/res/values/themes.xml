@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SpeedWidget" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#101418</item>
+        <item name="android:colorAccent">#1E9E5A</item>
+        <item name="android:windowBackground">#F4F6F8</item>
+        <item name="android:statusBarColor">#101418</item>
+        <item name="android:navigationBarColor">#F4F6F8</item>
+    </style>
+</resources>
