@@ -1,27 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The whole widget content is one Bitmap drawn at the widget's real
-     size, so it scales cleanly at any size. The transparent corner
-     view is the settings tap target (the gear is drawn in the bitmap
-     under it). layoutDirection is pinned LTR so the corner stays at
-     the physical top-right in Arabic too. -->
+<!-- RemoteViews-safe layout only: FrameLayout + ImageViews.
+     A plain <View> is NOT a supported RemoteViews element and makes
+     the launcher fail to inflate the widget ("couldn't add widget"
+     placeholder on Samsung One UI), and a Vector drawable as the
+     initial src is unsafe there too. The whole content is one
+     Bitmap drawn at the widget's real size and set on widget_image
+     immediately, so the image starts empty with no src/background
+     (a background would show through the transparent style).
+     The transparent corner ImageView is the settings tap target;
+     the gear is drawn in the bitmap under it, pinned physically
+     top|right in Arabic too. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:layoutDirection="ltr">
+    android:layout_height="match_parent">
 
     <ImageView
         android:id="@+id/widget_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:scaleType="fitXY"
-        android:src="@drawable/ic_launcher_foreground"
         android:contentDescription="سرعتي" />
 
-    <View
+    <ImageView
         android:id="@+id/widget_settings"
         android:layout_width="52dp"
         android:layout_height="52dp"
-        android:layout_gravity="top|end"
-        android:background="@android:color/transparent" />
+        android:layout_gravity="top|right"
+        android:background="@android:color/transparent"
+        android:contentDescription="الإعدادات" />
 </FrameLayout>

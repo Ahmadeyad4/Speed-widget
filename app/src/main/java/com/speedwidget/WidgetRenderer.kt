@@ -40,12 +40,15 @@ object WidgetRenderer {
     ): Bitmap {
         val density = context.resources.displayMetrics.density
         // Cap the bitmap so a huge widget cannot blow the RemoteViews
-        // bitmap budget; the ImageView stretches it back.
+        // bitmap budget (a 4x4 widget at phone density would be
+        // ~1260x1260 ARGB, several MB through the launcher); the
+        // ImageView stretches it back and it stays crisp enough.
         var w = widthPx.coerceAtLeast(80)
         var h = heightPx.coerceAtLeast(60)
-        val longest = maxOf(w, h)
-        if (longest > 1400) {
-            val scale = 1400f / longest
+        val maxPixels = 1_000_000f
+        val pixels = w.toFloat() * h.toFloat()
+        if (pixels > maxPixels) {
+            val scale = kotlin.math.sqrt(maxPixels / pixels)
             w = (w * scale).toInt().coerceAtLeast(80)
             h = (h * scale).toInt().coerceAtLeast(60)
         }
