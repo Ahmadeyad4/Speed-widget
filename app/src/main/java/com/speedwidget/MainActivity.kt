@@ -462,7 +462,7 @@ class MainActivity : Activity() {
         root.addView(limitLabel)
         val seek = SeekBar(this).apply {
             max = 20 // 60..160 in steps of 5
-            progress = (Prefs.overspeedLimit(this) - 60) / 5
+            progress = (Prefs.overspeedLimit(this@MainActivity) - 60) / 5
             isEnabled = Prefs.overspeedOn(this@MainActivity)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
