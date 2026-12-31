@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Resizable both ways: from about 2x1 up to 4x4 cells, defaulting
+<!-- Resizable both ways: from one icon-sized cell (1x1, 40dp) up to 4x4 cells, defaulting
      to 4x2 (targetCell* on Android 12+). The content is redrawn as a
      Bitmap at the actual size on every resize. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="110dp"
+    android:minWidth="40dp"
     android:minHeight="40dp"
-    android:minResizeWidth="110dp"
+    android:minResizeWidth="40dp"
     android:minResizeHeight="40dp"
     android:maxResizeWidth="360dp"
     android:maxResizeHeight="360dp"

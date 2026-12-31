@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import java.util.Locale
 import kotlin.math.cos
@@ -58,6 +60,9 @@ object WidgetRenderer {
         val widthDp = w / density
         val heightDp = h / density
         val small = heightDp < 78f || widthDp < 145f
+        // One cell wide (icon size, ~40-80dp): number alone, no
+        // details, status line or gear crowding it.
+        val tiny = widthDp < 82f || (widthDp < 110f && heightDp < 82f)
         val transparent = style == Prefs.STYLE_TRANSPARENT
         val lightText = Prefs.transparentLightText(context)
 
@@ -79,27 +84,36 @@ object WidgetRenderer {
 
         if (!transparent) {
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = BG }
-            val radius = 22f * density
+            val radius = min(22f, min(widthDp, heightDp) * 0.28f) * density
             canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), radius, radius, bgPaint)
+        } else {
+            drawTransparentScrim(canvas, w, h, density, lightText)
         }
 
         val status = statusLine()
-        val details = if (small) emptyList() else detailLines(context, status)
+        val details = if (small) emptyList() else detailLines(context, status, widthDp)
         val detailTextSize = (min(widthDp, heightDp) * 0.085f).coerceIn(11f, 17f) * density
         val detailsHeight = if (details.isEmpty()) 0f
             else details.size * detailTextSize * 1.45f + 6f * density
         val mainHeight = h - detailsHeight
 
+        // Stopped shows a plain 0 (the status line underneath says
+        // "tap to start"); two huge dashes read as a broken widget.
         val numberText = if (SpeedState.running) {
             SpeedState.speedKmh.roundToInt().toString()
         } else {
-            "--"
+            "0"
         }
 
         // A gauge arc in a short strip would shrink the number to
         // unreadable, so very small sizes fall back to the big
         // number; the arc returns as soon as there is height for it.
-        if (style == Prefs.STYLE_GAUGE && heightDp >= 78f) {
+        if (tiny) {
+            drawTinyNumber(
+                canvas, w, h, density, numberText,
+                numberColor, unitColor, transparent, lightText
+            )
+        } else if (style == Prefs.STYLE_GAUGE && heightDp >= 78f) {
             drawGauge(
                 canvas, w, mainHeight, density, numberText,
                 numberColor, unitColor, transparent, lightText
@@ -107,23 +121,31 @@ object WidgetRenderer {
         } else {
             drawNumber(
                 canvas, w, h, mainHeight, density, small, details.isNotEmpty(),
-                numberText, numberColor, unitColor, transparent
+                numberText, numberColor, unitColor, transparent, lightText
             )
         }
 
         // Details block along the bottom (medium/large sizes only).
+        // Every line is measured and shrunk to fit inside the bitmap
+        // with padding, so no line is ever clipped at the edges
+        // (long lines were already split in detailLines).
         if (details.isNotEmpty()) {
-            val paint = textPaint(detailTextSize, detailColor, bold = false)
-            if (transparent) paint.setShadowLayer(5f, 0f, 2f, shadowFor(lightText))
             var y = mainHeight + detailTextSize * 1.25f
             for (line in details) {
+                val paint = textPaint(detailTextSize, detailColor, bold = false)
+                paint.textSize = fitTextSize(
+                    paint, line, w - 18f * density, detailTextSize
+                )
+                if (transparent) {
+                    paint.setShadowLayer(6f * density, 0f, 1.5f * density, shadowFor(lightText))
+                }
                 canvas.drawText(line, w / 2f, y, paint)
                 y += detailTextSize * 1.45f
             }
         }
 
-        if (showGear) drawGear(canvas, w, density, transparent, lightText)
-        drawStatusDot(canvas, h, density)
+        if (showGear && !tiny) drawGear(canvas, w, density, transparent, lightText)
+        drawStatusDot(canvas, h, density, tiny)
         return bitmap
     }
 
@@ -134,13 +156,30 @@ object WidgetRenderer {
         else -> null
     }
 
-    private fun detailLines(context: Context, status: String?): List<String> {
+    private fun detailLines(
+        context: Context,
+        status: String?,
+        widthDp: Float
+    ): List<String> {
+        // Narrow widgets get the long lines split in two instead of
+        // one line clipped at both ends; the draw step then shrinks
+        // each remaining line to the measured bitmap width.
+        val narrow = widthDp < 235f
         val lines = mutableListOf<String>()
         if (status != null) lines.add(status)
+        // Master details switch off: only the status guidance line
+        // remains; trip stats, compass and GPS accuracy all hide
+        // whatever their own switches say (their values are kept).
+        if (!Prefs.widgetDetailsOn(context)) return lines
         if (Prefs.tripStatsOn(context)) {
             val max = SpeedState.maxKmh.roundToInt()
             val avg = SpeedState.averageKmh.roundToInt()
-            lines.add("الأعلى $max  •  الرحلة ${formatDistance(SpeedState.distanceM)}  •  المتوسط $avg")
+            if (narrow) {
+                lines.add("الأعلى $max  •  الرحلة ${formatDistance(SpeedState.distanceM)}")
+                lines.add("المتوسط $avg")
+            } else {
+                lines.add("الأعلى $max  •  الرحلة ${formatDistance(SpeedState.distanceM)}  •  المتوسط $avg")
+            }
         }
         val smallParts = mutableListOf<String>()
         if (Prefs.compassOn(context) && SpeedState.bearingDeg >= 0f) {
@@ -149,7 +188,10 @@ object WidgetRenderer {
         if (Prefs.gpsAccuracyOn(context) && SpeedState.accuracyM >= 0f && SpeedState.gpsActive) {
             smallParts.add("دقة GPS ±${SpeedState.accuracyM.roundToInt()} م")
         }
-        if (smallParts.isNotEmpty()) lines.add(smallParts.joinToString("  •  "))
+        if (smallParts.isNotEmpty()) {
+            if (narrow && smallParts.size > 1) lines.addAll(smallParts)
+            else lines.add(smallParts.joinToString("  •  "))
+        }
         return lines
     }
 
@@ -177,7 +219,8 @@ object WidgetRenderer {
         numberText: String,
         numberColor: Int,
         unitColor: Int,
-        transparent: Boolean
+        transparent: Boolean,
+        lightText: Boolean
     ) {
         val wide = w > h * 1.7f && !small
         val centerX = if (wide && hasDetails) w * 0.64f else w / 2f
@@ -187,24 +230,44 @@ object WidgetRenderer {
         fontSize = fitTextSize(numberPaint, numberText, maxNumberWidth, fontSize)
         numberPaint.textSize = fontSize
         if (transparent) {
-            numberPaint.setShadowLayer(7f, 0f, 3f, Color.argb(160, 0, 0, 0))
+            numberPaint.setShadowLayer(9f * density, 0f, 2f * density, shadowFor(lightText))
         }
-        val unitSize = (fontSize * 0.22f).coerceAtLeast(11f * density)
+        var unitSize = (fontSize * 0.22f).coerceAtLeast(11f * density)
         val unitPaint = textPaint(unitSize, unitColor, bold = false)
-        if (transparent) unitPaint.setShadowLayer(5f, 0f, 2f, Color.argb(160, 0, 0, 0))
+        // The unit must fit around its centre too, not just the number.
+        val unitMaxWidth = 2f * min(centerX, w - centerX) - 14f * density
+        unitSize = fitTextSize(unitPaint, "كم / ساعة", unitMaxWidth, unitSize)
+        unitPaint.textSize = unitSize
+        if (transparent) {
+            unitPaint.setShadowLayer(6f * density, 0f, 1.5f * density, shadowFor(lightText))
+        }
 
         if (small && w > h * 1.5f) {
             // Short wide strip (2x1): number and unit side by side.
-            val numberWidth = numberPaint.measureText(numberText)
-            val unitWidth = unitPaint.measureText("كم/ساعة")
-            val total = numberWidth + unitWidth + 10f * density
+            var numberWidth = numberPaint.measureText(numberText)
+            var unitWidth = unitPaint.measureText("كم/ساعة")
+            var gap = 10f * density
+            // Number + unit side by side must fit the strip width;
+            // shrink both together when a 3-digit speed is tight.
+            val stripMax = w - 14f * density
+            if (numberWidth + unitWidth + gap > stripMax) {
+                val scale = stripMax / (numberWidth + unitWidth + gap)
+                fontSize *= scale
+                numberPaint.textSize = fontSize
+                unitSize *= scale
+                unitPaint.textSize = unitSize
+                gap *= scale
+                numberWidth = numberPaint.measureText(numberText)
+                unitWidth = unitPaint.measureText("كم/ساعة")
+            }
+            val total = numberWidth + unitWidth + gap
             val startX = (w - total) / 2f
             val baseline = h / 2f + fontSize * 0.36f
             numberPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(numberText, startX, baseline, numberPaint)
             unitPaint.textAlign = Paint.Align.LEFT
             canvas.drawText(
-                "كم/ساعة", startX + numberWidth + 10f * density,
+                "كم/ساعة", startX + numberWidth + gap,
                 baseline, unitPaint
             )
             return
@@ -300,12 +363,16 @@ object WidgetRenderer {
         fontSize = fitTextSize(numberPaint, numberText, radius * 1.35f, fontSize)
         numberPaint.textSize = fontSize
         if (transparent) {
-            numberPaint.setShadowLayer(7f, 0f, 3f, Color.argb(160, 0, 0, 0))
+            numberPaint.setShadowLayer(9f * density, 0f, 2f * density, shadowFor(lightText))
         }
         canvas.drawText(numberText, cx, cy + fontSize * 0.36f, numberPaint)
-        val unitSize = (fontSize * 0.24f).coerceAtLeast(11f * density)
+        var unitSize = (fontSize * 0.24f).coerceAtLeast(11f * density)
         val unitPaint = textPaint(unitSize, unitColor, bold = false)
-        if (transparent) unitPaint.setShadowLayer(5f, 0f, 2f, Color.argb(160, 0, 0, 0))
+        unitSize = fitTextSize(unitPaint, "كم / ساعة", w - 16f * density, unitSize)
+        unitPaint.textSize = unitSize
+        if (transparent) {
+            unitPaint.setShadowLayer(6f * density, 0f, 1.5f * density, shadowFor(lightText))
+        }
         canvas.drawText("كم / ساعة", cx, cy + fontSize * 0.36f + unitSize * 1.5f, unitPaint)
     }
 
@@ -317,7 +384,7 @@ object WidgetRenderer {
         transparent: Boolean,
         lightText: Boolean
     ) {
-        val r = 13f * density
+        val r = 10.5f * density
         val cx = w - r - 7f * density
         val cy = r + 7f * density
         val circlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -330,7 +397,7 @@ object WidgetRenderer {
         canvas.drawCircle(cx, cy, r, circlePaint)
         val gearPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = if (transparent && !lightText) BG else Color.rgb(199, 211, 223)
-            strokeWidth = 2.2f * density
+            strokeWidth = 1.9f * density
             strokeCap = Paint.Cap.ROUND
             style = Paint.Style.STROKE
         }
@@ -347,9 +414,57 @@ object WidgetRenderer {
         canvas.drawCircle(cx, cy, r * 0.34f, gearPaint)
     }
 
+    /**
+     * Icon-sized widget (1x1): the number fills the cell, with the
+     * unit in tiny print under it only when it fits unclipped.
+     * No details, status line or gear at this size; a tap still
+     * starts/stops measuring.
+     */
+    private fun drawTinyNumber(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        density: Float,
+        numberText: String,
+        numberColor: Int,
+        unitColor: Int,
+        transparent: Boolean,
+        lightText: Boolean
+    ) {
+        val heightDp = h / density
+        var unitSize = maxOf(8f * density, h * 0.13f)
+        val unitPaint = textPaint(unitSize, unitColor, bold = false)
+        val showUnit = heightDp >= 52f &&
+            unitPaint.measureText("كم/ساعة") <= w - 8f * density
+        if (showUnit) {
+            unitSize = fitTextSize(unitPaint, "كم/ساعة", w - 8f * density, unitSize)
+            unitPaint.textSize = unitSize
+            if (transparent) {
+                unitPaint.setShadowLayer(5f * density, 0f, 1.5f * density, shadowFor(lightText))
+            }
+        }
+        val unitBlock = if (showUnit) unitSize * 1.45f else 0f
+        var fontSize = min((h - unitBlock) * 0.82f, w * 0.80f)
+        val numberPaint = textPaint(fontSize, numberColor, bold = true)
+        fontSize = fitTextSize(numberPaint, numberText, w - 8f * density, fontSize)
+        numberPaint.textSize = fontSize
+        if (transparent) {
+            numberPaint.setShadowLayer(8f * density, 0f, 2f * density, shadowFor(lightText))
+        }
+        val blockHeight = fontSize + unitBlock
+        val top = (h - blockHeight) / 2f
+        canvas.drawText(numberText, w / 2f, top + fontSize * 0.92f, numberPaint)
+        if (showUnit) {
+            canvas.drawText(
+                "كم/ساعة", w / 2f,
+                top + fontSize + unitSize * 1.25f, unitPaint
+            )
+        }
+    }
+
     /** Green = measuring, amber = sensing motion, grey = off. */
-    private fun drawStatusDot(canvas: Canvas, h: Int, density: Float) {
-        val r = 4.5f * density
+    private fun drawStatusDot(canvas: Canvas, h: Int, density: Float, tiny: Boolean = false) {
+        val r = (if (tiny) 3f else 4.5f) * density
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when {
                 SpeedState.gpsActive -> GREEN
@@ -357,11 +472,46 @@ object WidgetRenderer {
                 else -> Color.rgb(120, 132, 145)
             }
         }
-        canvas.drawCircle(r + 9f * density, h - r - 9f * density, r, paint)
+        val inset = (if (tiny) 6f else 9f) * density
+        canvas.drawCircle(r + inset, h - r - inset, r, paint)
     }
 
     private fun shadowFor(lightText: Boolean): Int =
-        if (lightText) Color.argb(170, 0, 0, 0) else Color.argb(140, 255, 255, 255)
+        if (lightText) Color.argb(215, 0, 0, 0) else Color.argb(190, 255, 255, 255)
+
+    /**
+     * Transparent style stays transparent, but light text vanished
+     * over a pale wallpaper. A soft radial dim (dark behind light
+     * text, pale behind dark text) feathers out to nothing at the
+     * edges, so it reads as a shadow pool, not a dark card, and the
+     * user's chosen style and text colour are untouched.
+     */
+    private fun drawTransparentScrim(
+        canvas: Canvas,
+        w: Int,
+        h: Int,
+        density: Float,
+        lightText: Boolean
+    ) {
+        val centre = if (lightText) Color.argb(105, 0, 0, 0)
+            else Color.argb(105, 255, 255, 255)
+        val middle = if (lightText) Color.argb(60, 0, 0, 0)
+            else Color.argb(60, 255, 255, 255)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = RadialGradient(
+                w / 2f, h / 2f,
+                maxOf(w, h) * 0.72f,
+                intArrayOf(centre, middle, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.62f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        val inset = 3f * density
+        canvas.drawRoundRect(
+            RectF(inset, inset, w - inset, h - inset),
+            22f * density, 22f * density, paint
+        )
+    }
 
     private fun textPaint(size: Float, color: Int, bold: Boolean): Paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -318,7 +318,7 @@ class MainActivity : Activity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         val root = column()
         root.addView(text("⚙ الإعدادات", 26f, bold = true))
-        root.addView(groupButton("🎨", "الشكل والويدجت", "شكل العداد ولون النص والبوصلة ودقة GPS") {
+        root.addView(groupButton("🎨", "الشكل والويدجت", "شكل العداد ولون النص والتفاصيل والبوصلة ودقة GPS") {
             showGroupStyle()
         })
         root.addView(groupButton("▶", "وضع التشغيل", "ضغطة من الويدجت أو دائم ذكي، والأذونات") {
@@ -379,6 +379,15 @@ class MainActivity : Activity() {
         root.addView(hint("يخص الشكل الشفاف بس: اختار الفاتح إذا خلفيتك غامقة، والداكن إذا خلفيتك فاتحة."))
 
         root.addView(switchRow(
+            "إظهار التفاصيل بالويدجت",
+            "إذا طفيته يبقى بالويدجت الرقم والوحدة بس، وتختفي إحصاءات الرحلة (الأعلى والمسافة والمتوسط) والبوصلة ودقة GPS بكل الأحجام. سطر «اضغط للتشغيل» يبقى ظاهراً، وأزرار التفاصيل الثانية ما تتغير قيمها.",
+            Prefs.widgetDetailsOn(this)
+        ) { value ->
+            Prefs.setWidgetDetailsOn(this, value)
+            SpeedWidgetProvider.updateAll(this)
+            showGroupStyle()
+        })
+        root.addView(switchRow(
             "اتجاه البوصلة",
             "يبين اتجاهك بالعربي (شمال شرقي، جنوب…) بخط صغير بالويدجت الكبير.",
             Prefs.compassOn(this)
@@ -395,7 +404,7 @@ class MainActivity : Activity() {
             SpeedWidgetProvider.updateAll(this)
         })
         root.addView(hint(
-            "تصغير الويدجت وتكبيره: اضغط عليه مطولاً بالشاشة الرئيسية واسحب من الزوايا. " +
+            "تصغير الويدجت وتكبيره: اضغط عليه مطولاً بالشاشة الرئيسية واسحب من الزوايا، ويصغر حتى حجم الأيقونة (خلية وحدة) فيبين الرقم وحده. " +
                 "بالحجم الصغير يبين الرقم بس، وبالمتوسط والكبير تطلع التفاصيل المفعّلة."
         ))
         setContentView(scroll(root))

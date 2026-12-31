@@ -76,6 +76,17 @@ object Prefs {
     fun setKeepScreenOn(context: Context, value: Boolean) =
         prefs(context).edit().putBoolean("keep_screen_on", value).apply()
 
+    // Master switch for the whole details block in the widget
+    // (trip stats, compass, GPS accuracy). Default on so existing
+    // installs look unchanged; turning it off hides the block at
+    // every size without touching the individual switches below,
+    // and the status line ("tap to start") is not details, so it
+    // stays either way.
+    fun widgetDetailsOn(context: Context): Boolean =
+        prefs(context).getBoolean("widget_details_on", true)
+    fun setWidgetDetailsOn(context: Context, value: Boolean) =
+        prefs(context).edit().putBoolean("widget_details_on", value).apply()
+
     // Small print in the widget
     fun compassOn(context: Context): Boolean =
         prefs(context).getBoolean("compass_on", true)
